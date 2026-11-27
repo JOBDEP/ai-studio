@@ -5,7 +5,6 @@ build/
 .env
 .env.local
 .env*.local
-data/usage.json
 npm-debug.log*
 .DS_Store
 *.tsbuildinfo
