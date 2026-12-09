@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Family Caller · اتصال بالأهل</title>
+  <style>
+    :root {
+      --bg: #0f1720; --card: #17212b; --line: #263442; --text: #e8eef3;
+      --muted: #8ea0b0; --green: #1fa463; --red: #d9443b; --accent: #3a8dde;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+      background: var(--bg); color: var(--text); min-height: 100vh;
+      display: flex; justify-content: center; padding: 24px 12px;
+    }
+    main { width: 100%; max-width: 380px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    input {
+      width: 100%; padding: 12px; font-size: 16px; border-radius: 10px;
+      border: 1px solid var(--line); background: var(--bg); color: var(--text);
+    }
+    #number { font-size: 24px; text-align: center; letter-spacing: 1px; }
+    .hint { color: var(--muted); font-size: 12px; margin-top: 6px; text-align: center; min-height: 16px; }
+    .hint.bad { color: #f08a82; }
+    .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 14px; }
+    .pad button { padding: 14px 0; font-size: 22px; }
+    button {
+      border: 1px solid var(--line); background: #1d2a36; color: var(--text);
+      border-radius: 12px; cursor: pointer; font-size: 15px; padding: 10px 14px;
+    }
+    button:hover { filter: brightness(1.15); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .row { display: flex; gap: 10px; margin-top: 14px; }
+    .row button { flex: 1; padding: 14px; font-size: 17px; font-weight: 600; }
+    .call { background: var(--green); border-color: var(--green); }
+    .hang { background: var(--red); border-color: var(--red); }
+    #status { text-align: center; font-size: 14px; color: var(--muted); margin-top: 10px; min-height: 20px; }
+    #timer { text-align: center; font-size: 28px; font-variant-numeric: tabular-nums; margin-top: 4px; display: none; }
+    .contacts { list-style: none; padding: 0; margin: 10px 0 0; }
+    .contacts li {
+      display: flex; align-items: center; gap: 8px; padding: 10px 0;
+      border-top: 1px solid var(--line);
+    }
+    .contacts li:first-child { border-top: 0; }
+    .contacts .who { flex: 1; cursor: pointer; }
+    .contacts .who small { display: block; color: var(--muted); }
+    .contacts button { padding: 6px 10px; font-size: 13px; }
+    .add { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 10px; }
+    .add input { padding: 8px; font-size: 14px; }
+    h2 { font-size: 15px; margin: 0; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>📞 Family Caller <span style="font-weight:400">· اتصال بالأهل</span></h1>
+  <div class="sub">Call landlines &amp; mobiles in Sudan (+249) from your browser.</div>
+
+  <!-- Login -->
+  <section id="login" class="card">
+    <label for="pw">Password · كلمة المرور</label>
+    <input id="pw" type="password" autocomplete="current-password" style="margin-top:8px" />
+    <div class="row"><button id="loginBtn" class="call">Unlock · دخول</button></div>
+    <div id="loginErr" class="hint bad"></div>
+  </section>
+
+  <!-- Dialer -->
+  <section id="dialer" class="hidden">
+    <div class="card">
+      <input id="number" inputmode="tel" placeholder="0183 123456" autocomplete="off" />
+      <div id="numHint" class="hint">Type a Sudan number, e.g. 0183 123456 or +249 183 123456</div>
+      <div class="pad" id="pad"></div>
+      <div class="row">
+        <button id="callBtn" class="call">Call · اتصال</button>
+        <button id="hangBtn" class="hang hidden">Hang up · إنهاء</button>
+      </div>
+      <div class="row" id="inCallRow" style="display:none">
+        <button id="muteBtn">🎤 Mute</button>
+      </div>
+      <div id="timer">00:00</div>
+      <div id="status">Ready</div>
+    </div>
+
+    <div class="card">
+      <h2>Family · العائلة</h2>
+      <ul class="contacts" id="contacts"></ul>
+      <div class="add">
+        <input id="cName" placeholder="Name · الاسم" />
+        <input id="cNum" placeholder="Number · الرقم" inputmode="tel" />
+        <button id="cAdd">Add</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="/sdk/twilio.min.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let device = null, call = null, timerInt = null, maxMinutes = 30;
+
+  // ---------- Login & device setup ----------
+  async function unlock() {
+    $('loginErr').textContent = '';
+    const res = await fetch('/token', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: $('pw').value }),
+    });
+    if (!res.ok) { $('loginErr').textContent = 'Wrong password · كلمة مرور خاطئة'; return; }
+    const data = await res.json();
+    maxMinutes = data.maxMinutes;
+    sessionStorage.setItem('fc_pw', $('pw').value);
+
+    device = new Twilio.Device(data.token, {
+      codecPreferences: ['opus', 'pcmu'],
+      closeProtection: true,
+    });
+    device.on('error', (e) => setStatus('Error: ' + e.message));
+    device.on('tokenWillExpire', async () => {
+      const r = await fetch('/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: sessionStorage.getItem('fc_pw') }),
+      });
+      if (r.ok) device.updateToken((await r.json()).token);
+    });
+
+    $('login').classList.add('hidden');
+    $('dialer').classList.remove('hidden');
+    renderContacts();
+  }
+  $('loginBtn').onclick = unlock;
+  $('pw').addEventListener('keydown', (e) => e.key === 'Enter' && unlock());
+
+  // ---------- Keypad ----------
+  ['1','2','3','4','5','6','7','8','9','+','0','⌫'].forEach((k) => {
+    const b = document.createElement('button');
+    b.textContent = k;
+    b.onclick = () => {
+      if (k === '⌫') $('number').value = $('number').value.slice(0, -1);
+      else if (call) call.sendDigits(k === '+' ? '' : k); // DTMF during a call
+      else $('number').value += k;
+      checkNumber();
+    };
+    $('pad').appendChild(b);
+  });
+
+  let checkTimer;
+  function checkNumber() {
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(async () => {
+      const v = $('number').value.trim();
+      if (!v) { $('numHint').textContent = 'Type a Sudan number, e.g. 0183 123456'; $('numHint').className = 'hint'; return; }
+      const r = await (await fetch('/normalize?number=' + encodeURIComponent(v))).json();
+      $('numHint').textContent = r.allowed ? 'Will dial ' + r.e164 : r.e164 + ' — not an allowed number';
+      $('numHint').className = r.allowed ? 'hint' : 'hint bad';
+    }, 250);
+  }
+  $('number').addEventListener('input', checkNumber);
+
+  // ---------- Calling ----------
+  function setStatus(s) { $('status').textContent = s; }
+
+  async function startCall(raw) {
+    const r = await (await fetch('/normalize?number=' + encodeURIComponent(raw))).json();
+    if (!r.allowed) { setStatus('That number is not allowed'); return; }
+    setStatus('Connecting to ' + r.e164 + '…');
+    call = await device.connect({ params: { To: r.e164 } });
+
+    $('callBtn').classList.add('hidden');
+    $('hangBtn').classList.remove('hidden');
+
+    call.on('ringing', () => setStatus('Ringing… · يرن'));
+    call.on('accept', () => { setStatus('Connected · متصل'); startTimer(); $('inCallRow').style.display = 'flex'; });
+    call.on('disconnect', endUi);
+    call.on('cancel', endUi);
+    call.on('reject', endUi);
+    call.on('error', (e) => { setStatus('Call error: ' + e.message); endUi(); });
+  }
+
+  function endUi() {
+    call = null;
+    clearInterval(timerInt);
+    $('callBtn').classList.remove('hidden');
+    $('hangBtn').classList.add('hidden');
+    $('inCallRow').style.display = 'none';
+    $('muteBtn').textContent = '🎤 Mute';
+    setStatus('Call ended · انتهت المكالمة');
+  }
+
+  function startTimer() {
+    const t0 = Date.now();
+    $('timer').style.display = 'block';
+    timerInt = setInterval(() => {
+      const s = Math.floor((Date.now() - t0) / 1000);
+      $('timer').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+      if (s === (maxMinutes - 1) * 60) setStatus('1 minute left (limit ' + maxMinutes + ' min)');
+    }, 1000);
+  }
+
+  $('callBtn').onclick = () => $('number').value.trim() && startCall($('number').value);
+  $('hangBtn').onclick = () => call && call.disconnect();
+  $('muteBtn').onclick = () => {
+    if (!call) return;
+    const m = !call.isMuted(); call.mute(m);
+    $('muteBtn').textContent = m ? '🔇 Unmute' : '🎤 Mute';
+  };
+
+  // ---------- Contacts (saved in this browser) ----------
+  const loadContacts = () => JSON.parse(localStorage.getItem('fc_contacts') || '[]');
+  const saveContacts = (c) => localStorage.setItem('fc_contacts', JSON.stringify(c));
+
+  function renderContacts() {
+    const list = $('contacts'); list.innerHTML = '';
+    const cs = loadContacts();
+    if (!cs.length) { list.innerHTML = '<li style="color:var(--muted)">No contacts yet — add one below.</li>'; return; }
+    cs.forEach((c, i) => {
+      const li = document.createElement('li');
+      const who = document.createElement('div'); who.className = 'who';
+      who.textContent = c.name;
+      const small = document.createElement('small'); small.textContent = c.number; who.appendChild(small);
+      who.onclick = () => { $('number').value = c.number; checkNumber(); };
+      const callB = document.createElement('button'); callB.textContent = '📞'; callB.className = 'call';
+      callB.onclick = () => { $('number').value = c.number; if (!call) startCall(c.number); };
+      const del = document.createElement('button'); del.textContent = '✕';
+      del.onclick = () => { const a = loadContacts(); a.splice(i, 1); saveContacts(a); renderContacts(); };
+      li.append(who, callB, del); list.appendChild(li);
+    });
+  }
+  $('cAdd').onclick = () => {
+    const name = $('cName').value.trim(), number = $('cNum').value.trim();
+    if (!name || !number) return;
+    const a = loadContacts(); a.push({ name, number }); saveContacts(a);
+    $('cName').value = ''; $('cNum').value = ''; renderContacts();
+  };
+</script>
+</body>
+</html>
